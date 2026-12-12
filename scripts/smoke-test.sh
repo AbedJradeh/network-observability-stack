@@ -13,7 +13,10 @@ GF="http://127.0.0.1:${GRAFANA_PORT:-3000}"
 GF_AUTH="${GRAFANA_ADMIN_USER:-admin}:${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD not set}"
 fail=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
-bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
+# In GitHub Actions every failure also becomes an annotation (readable without log access).
+annotate() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=smoke-test::$*"; fi; }
+bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; annotate "$*"; fail=1; }
+trap 'annotate "line $LINENO exited $?: ${BASH_COMMAND%%$'"'"'\n'"'"'*}"' ERR
 
 series() {  # number of series returned by an instant query
   curl -fsS --get "$VM/api/v1/query" --data-urlencode "query=$1" \
