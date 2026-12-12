@@ -2,7 +2,7 @@ global:
   scrape_interval: 15s
   scrape_timeout: 10s
   external_labels:
-    probe_site: "%{PROBE_SITE}"   # vmagent expands %{ENV} from the container env
+    probe_site: "%{PROBE_SITE}"   # expanded by vmagent from the container environment
 
 scrape_configs:
   # --- Synthetic probing via blackbox exporter (multi-target pattern) ---
