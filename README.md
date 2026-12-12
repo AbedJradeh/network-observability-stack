@@ -120,6 +120,14 @@ Dashboards are generated, not hand-edited JSON. Change `scripts/gen_dashboards.p
 
 ## Screenshots
 
+![Network Overview dashboard: ICMP availability, packet loss and latency](docs/screenshots/network-overview.png)
+
+![Host Runtime dashboard: CPU, memory, network and disk](docs/screenshots/host-runtime.png)
+
+![Stack Health dashboard: scrape targets, ingestion and Telegram dispatcher](docs/screenshots/stack-health.png)
+
+These three come from a CI run a few minutes after boot, so the 6 h graphs are mostly empty.
+
 Captured from the provisioned dashboards by `scripts/capture-screenshots.sh` (headless Chromium/Edge, Grafana kiosk mode, last 6 h):
 
 ```
@@ -128,8 +136,7 @@ GRAFANA_ANONYMOUS=true docker compose up -d grafana   # read-only Viewer, tempor
 GRAFANA_ANONYMOUS=false docker compose up -d grafana
 ```
 
-Every CI run uploads fresh captures as the `dashboard-screenshots` artifact. GitHub runners drop outbound ICMP,
-so CI captures show 100 % ICMP loss by design; committed screenshots come from a real probe site only.
+Every CI run uploads fresh captures as the `dashboard-screenshots` artifact.
 
 Let the stack collect for at least an hour first, or the 1 h SLA and RTT heatmap are mostly empty.
 
