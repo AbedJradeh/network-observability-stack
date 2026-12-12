@@ -79,9 +79,9 @@ tests:
   # but stays under the 30 ms floor, so it must NOT fire (anycast jitter guard).
   - interval: 1m
     input_series:
-      - series: 'ping_percentile95_response_ms{url="1.1.1.1"}'
+      - series: 'ping_percentile95_ms{url="1.1.1.1"}'
         values: '10x420 80x30'
-      - series: 'ping_percentile95_response_ms{url="9.9.9.9"}'
+      - series: 'ping_percentile95_ms{url="9.9.9.9"}'
         values: '3x420 7x30'
     alert_rule_test:
       - eval_time: 400m

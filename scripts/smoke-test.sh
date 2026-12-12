@@ -44,6 +44,11 @@ check_series() {  # check_series <desc> <query> <min>
 check_series "blackbox ICMP via vmagent"   'probe_success{job="blackbox_icmp"}' 4
 check_series "blackbox HTTP/DNS/TCP"       'probe_success{job=~"blackbox_(http|dns|tcp)"}' 8
 check_series "telegraf multi-echo ping"    'ping_percent_packet_loss' 4
+# Every ping field the dashboards and latency alert query, under the exact exported name.
+for f in average_response_ms standard_deviation_ms percentile50_ms percentile95_ms; do
+  check_series "telegraf ping_$f" "ping_$f" 4
+done
+check_series "p95 RTT recording rule"      'target:rtt_ms:p95_avg5m' 4
 check_series "telegraf host runtime"       'system_uptime' 1
 check_series "stack self-scrape up==1"     'up{job="stack"} == 1' 7
 check_series "vmalert recording rules"     'target:packet_loss:pct_avg5m' 1

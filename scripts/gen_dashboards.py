@@ -181,8 +181,8 @@ def network() -> dict:
                   [q('ping_average_response_ms{url=~"$target"}', "{{url}}")],
                   "Distribution of mean RTT per interval; banding shows path changes, smear shows jitter."), 12, 9)
     b.add(timeseries("RTT percentiles", [
-        q('ping_percentile50_response_ms{url=~"$target"}', "p50 {{url}}", "A"),
-        q('ping_percentile95_response_ms{url=~"$target"}', "p95 {{url}}", "B"),
+        q('ping_percentile50_ms{url=~"$target"}', "p50 {{url}}", "A"),
+        q('ping_percentile95_ms{url=~"$target"}', "p95 {{url}}", "B"),
     ], "ms", "", 0, None, RTT_TH, 0), 12, 9)
     b.add(timeseries("Jitter (stddev of RTT)",
                      [q('ping_standard_deviation_ms{url=~"$target"}', "{{url}}")], "ms", "", 0), 12, 7)

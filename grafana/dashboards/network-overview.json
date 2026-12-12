@@ -864,7 +864,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ping_percentile50_response_ms{url=~\"$target\"}",
+          "expr": "ping_percentile50_ms{url=~\"$target\"}",
           "legendFormat": "p50 {{url}}",
           "range": true,
           "datasource": {
@@ -874,7 +874,7 @@
         },
         {
           "refId": "B",
-          "expr": "ping_percentile95_response_ms{url=~\"$target\"}",
+          "expr": "ping_percentile95_ms{url=~\"$target\"}",
           "legendFormat": "p95 {{url}}",
           "range": true,
           "datasource": {

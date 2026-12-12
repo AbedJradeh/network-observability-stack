@@ -78,7 +78,7 @@ jobs:
       - name: Let panels fill, then capture dashboards
         run: |
           sleep 120
-          CHROME=$(command -v google-chrome || command -v chromium) ./scripts/capture-screenshots.sh
+          RANGE="from=now-5m&to=now" CHROME=$(command -v google-chrome || command -v chromium) ./scripts/capture-screenshots.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

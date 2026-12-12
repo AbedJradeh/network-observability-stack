@@ -13,4 +13,4 @@ groups:
       - record: target:packet_loss:pct_avg5m
         expr: avg by (url) (avg_over_time(ping_percent_packet_loss[5m]))
       - record: target:rtt_ms:p95_avg5m
-        expr: avg by (url) (avg_over_time(ping_percentile95_response_ms[5m]))
+        expr: avg by (url) (avg_over_time(ping_percentile95_ms[5m]))

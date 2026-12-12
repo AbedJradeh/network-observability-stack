@@ -36,9 +36,9 @@ groups:
       - alert: LatencyRegression
         # p95 more than double its own 6h baseline, with a 30 ms floor so 3 ms -> 7 ms jitter on anycast doesn't page.
         expr: |
-          avg_over_time(ping_percentile95_response_ms[10m])
-            > 2 * avg_over_time(ping_percentile95_response_ms[6h] offset 10m)
-          and avg_over_time(ping_percentile95_response_ms[10m]) > 30
+          avg_over_time(ping_percentile95_ms[10m])
+            > 2 * avg_over_time(ping_percentile95_ms[6h] offset 10m)
+          and avg_over_time(ping_percentile95_ms[10m]) > 30
         for: 10m
         labels: { severity: warning }
         annotations:
