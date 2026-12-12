@@ -228,3 +228,7 @@ scripts/                    gen_dashboards.py, smoke-test.sh, capture-screenshot
 Makefile                    one entry point for every check
 .github/workflows/ci.yml    static checks + live e2e with screenshot artifact
 ```
+
+## License
+
+All rights reserved. Published for portfolio review only; see [LICENSE](LICENSE).
