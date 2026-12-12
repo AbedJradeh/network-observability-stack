@@ -126,9 +126,9 @@ Dashboards are generated, not hand-edited JSON. Change `scripts/gen_dashboards.p
 
 ![Stack Health dashboard: scrape targets, ingestion and Telegram dispatcher](docs/screenshots/stack-health.png)
 
-These three come from a CI run a few minutes after boot, so the 6 h graphs are mostly empty.
+These three come from a CI run a few minutes after boot and show the last 5 minutes.
 
-Captured from the provisioned dashboards by `scripts/capture-screenshots.sh` (headless Chromium/Edge, Grafana kiosk mode, last 6 h):
+Captured from the provisioned dashboards by `scripts/capture-screenshots.sh` (headless Chromium/Edge, Grafana kiosk mode, last 6 h by default):
 
 ```
 GRAFANA_ANONYMOUS=true docker compose up -d grafana   # read-only Viewer, temporary
