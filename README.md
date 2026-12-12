@@ -214,8 +214,7 @@ A threshold edit that breaks paging fails CI, not production.
 2. **e2e**: boots the real stack on a fresh runner with a random admin password, runs `smoke-test.sh`, captures the three
    dashboards with headless Chrome and uploads them as the `dashboard-screenshots` artifact. Logs are dumped on failure.
 
-GitHub-hosted runners drop most outbound ICMP, so in CI the ICMP panels show 100% loss. The data path is still proven
-(series exist and alerts evaluate); the latency numbers in CI screenshots are not representative.
+Some GitHub-hosted runners drop outbound ICMP; on those the CI ICMP panels show 100% loss and no RTT.\nThe smoke test still asserts the RTT field names against loopback.
 
 ## Layout
 

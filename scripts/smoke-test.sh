@@ -15,6 +15,7 @@ fail=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
 # In GitHub Actions every failure also becomes an annotation (readable without log access).
 annotate() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=smoke-test::$*"; fi; }
+warn() { printf '  \033[33mWARN\033[0m %s\n' "$*"; if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=smoke-test::$*"; fi; }
 bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; annotate "$*"; fail=1; }
 trap 'annotate "line $LINENO exited $?: ${BASH_COMMAND%%$'"'"'\n'"'"'*}"' ERR
 
@@ -45,10 +46,26 @@ check_series "blackbox ICMP via vmagent"   'probe_success{job="blackbox_icmp"}' 
 check_series "blackbox HTTP/DNS/TCP"       'probe_success{job=~"blackbox_(http|dns|tcp)"}' 8
 check_series "telegraf multi-echo ping"    'ping_percent_packet_loss' 4
 # Every ping field the dashboards and latency alert query, under the exact exported name.
-for f in average_response_ms standard_deviation_ms percentile50_ms percentile95_ms; do
-  check_series "telegraf ping_$f" "ping_$f" 4
+# RTT fields exist only for targets that answer, and some networks (GitHub-hosted runners
+# among them) drop outbound ICMP. So the names are asserted against loopback, which always
+# answers, using the shipped [[inputs.ping]] options.
+ping_fields="average_response_ms standard_deviation_ms percentile50_ms percentile95_ms"
+if ! lo=$(docker compose exec -T telegraf sh -c '
+    sed "/inputs.ping/,/method/ s/urls = .*/urls = [\"127.0.0.1\"]/" /etc/telegraf/telegraf.conf > /tmp/loopback.conf &&
+    telegraf --config /tmp/loopback.conf --input-filter ping --test' 2>&1); then
+  bad "loopback ping run failed: $(printf '%s' "$lo" | tail -n 1)"
+fi
+for f in $ping_fields; do
+  if grep -q "url=127\.0\.0\.1.*[ ,]$f=" <<<"$lo"; then ok "ping exports $f"; else bad "ping does not export $f"; fi
 done
-check_series "p95 RTT recording rule"      'target:rtt_ms:p95_avg5m' 4
+# Live series: require them for every internet target that is currently answering.
+up=$(series 'ping_percent_packet_loss < 100')
+if [ "$up" -gt 0 ]; then
+  for f in $ping_fields; do check_series "telegraf ping_$f" "ping_$f" "$up"; done
+  check_series "p95 RTT recording rule" 'target:rtt_ms:p95_avg5m' "$up"
+else
+  warn "no internet target answers ICMP from this network; live RTT series not checked"
+fi
 check_series "telegraf host runtime"       'system_uptime' 1
 check_series "stack self-scrape up==1"     'up{job="stack"} == 1' 7
 check_series "vmalert recording rules"     'target:packet_loss:pct_avg5m' 1
