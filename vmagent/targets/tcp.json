@@ -1,0 +1,4 @@
+[
+  { "targets": ["1.1.1.1:443"], "labels": { "provider": "cloudflare" } },
+  { "targets": ["8.8.8.8:853"], "labels": { "provider": "google", "service": "dns-over-tls" } }
+]

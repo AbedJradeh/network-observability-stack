@@ -1,0 +1,57 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  external_labels:
+    probe_site: "%{PROBE_SITE}"   # vmagent expands %{ENV} from the container env
+
+scrape_configs:
+  # --- Synthetic probing via blackbox exporter (multi-target pattern) ---
+  # Targets live in file_sd JSON so they can be edited without restarting anything
+  # (vmagent re-reads every 30s via -promscrape.configCheckInterval / file_sd refresh).
+  - job_name: blackbox_icmp
+    metrics_path: /probe
+    params: { module: [icmp_v4] }
+    file_sd_configs: [{ files: [/etc/vmagent/targets/icmp.json] }]
+    relabel_configs: &bb_relabel
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: target
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: blackbox_http
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    file_sd_configs: [{ files: [/etc/vmagent/targets/http.json] }]
+    relabel_configs: *bb_relabel
+
+  - job_name: blackbox_dns
+    metrics_path: /probe
+    params: { module: [dns_a] }
+    file_sd_configs: [{ files: [/etc/vmagent/targets/dns.json] }]
+    relabel_configs: *bb_relabel
+
+  - job_name: blackbox_tcp
+    metrics_path: /probe
+    params: { module: [tcp_connect] }
+    file_sd_configs: [{ files: [/etc/vmagent/targets/tcp.json] }]
+    relabel_configs: *bb_relabel
+
+  # --- Stack self-monitoring ---
+  - job_name: stack
+    static_configs:
+      - targets: [victoriametrics:8428]
+        labels: { component: victoriametrics }
+      - targets: [vmagent:8429]
+        labels: { component: vmagent }
+      - targets: [vmalert:8880]
+        labels: { component: vmalert }
+      - targets: [alertmanager:9093]
+        labels: { component: alertmanager }
+      - targets: [blackbox:9115]
+        labels: { component: blackbox }
+      - targets: [telegram-dispatcher:9087]
+        labels: { component: telegram-dispatcher }
+      - targets: [grafana:3000]
+        labels: { component: grafana }

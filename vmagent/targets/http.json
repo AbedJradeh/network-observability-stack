@@ -1,0 +1,5 @@
+[
+  { "targets": ["https://www.cloudflare.com/cdn-cgi/trace"], "labels": { "provider": "cloudflare" } },
+  { "targets": ["https://www.google.com/generate_204"], "labels": { "provider": "google" } },
+  { "targets": ["https://example.com/"], "labels": { "provider": "iana" } }
+]

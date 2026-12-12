@@ -1,0 +1,5 @@
+[
+  { "targets": ["1.1.1.1"], "labels": { "provider": "cloudflare" } },
+  { "targets": ["8.8.8.8"], "labels": { "provider": "google" } },
+  { "targets": ["9.9.9.9"], "labels": { "provider": "quad9" } }
+]

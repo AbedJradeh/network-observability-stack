@@ -1,0 +1,29 @@
+# No secrets here: the Telegram token lives only in the dispatcher's environment.
+route:
+  receiver: telegram
+  group_by: [alertname, job, target, url, host]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="info"]
+      receiver: telegram
+      repeat_interval: 24h
+
+receivers:
+  - name: telegram
+    webhook_configs:
+      - url: http://telegram-dispatcher:9087/alert
+        send_resolved: true
+        max_alerts: 20
+        timeout: 10s
+
+inhibit_rules:
+  # A critical alert silences the matching warning for the same target.
+  - source_matchers: [severity="critical"]
+    target_matchers: [severity="warning"]
+    equal: [target, url, host]
+  # Total probe failure makes loss/latency alerts for the same target noise.
+  - source_matchers: [alertname="ProbeTargetDown"]
+    target_matchers: [alertname=~"LatencyHigh|LatencyRegression|IcmpSloBurn|DnsLookupSlow"]
+    equal: [target]

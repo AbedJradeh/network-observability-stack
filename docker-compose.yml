@@ -1,0 +1,180 @@
+name: netobs
+
+# Data path: probes/collectors -> vmagent/telegraf -> VictoriaMetrics -> Grafana
+#                                                       \-> vmalert -> Alertmanager -> telegram-dispatcher -> Telegram
+# Only Grafana (and optionally VictoriaMetrics/Alertmanager/SmokePing UIs) are published, bound to 127.0.0.1.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+networks:
+  obs:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${OBS_SUBNET:-172.28.0.0/24}
+
+volumes:
+  vmdata:
+  grafana-data:
+  alertmanager-data:
+  smokeping-data:
+
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:${VM_VERSION:-v1.115.0}
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=${VM_RETENTION:-90d}
+      - -httpListenAddr=:8428
+    volumes: [vmdata:/storage]
+    ports: ["127.0.0.1:${VM_PORT:-8428}:8428"]
+    networks: [obs]
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  vmagent:
+    image: victoriametrics/vmagent:${VM_VERSION:-v1.115.0}
+    command:
+      - -promscrape.config=/etc/vmagent/scrape.yml
+      - -promscrape.configCheckInterval=30s
+      - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/tmp/vmagent-buffer
+      - -remoteWrite.maxDiskUsagePerURL=512MB
+    volumes:
+      - ./vmagent:/etc/vmagent:ro
+    environment:
+      PROBE_SITE: ${PROBE_SITE:-lab}
+    networks: [obs]
+    depends_on:
+      victoriametrics: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  blackbox:
+    image: prom/blackbox-exporter:${BLACKBOX_VERSION:-v0.26.0}
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: [./blackbox:/etc/blackbox:ro]
+    cap_add: [NET_RAW]   # ICMP raw sockets
+    networks: [obs]
+    restart: unless-stopped
+    logging: *logging
+
+  telegraf:
+    image: telegraf:${TELEGRAF_VERSION:-1.34}
+    # Telegraf runs as uid 999 by default; raw ICMP for multi-packet loss needs NET_RAW.
+    cap_add: [NET_RAW]
+    environment:
+      HOST_PROC: /hostfs/proc
+      HOST_SYS: /hostfs/sys
+      HOST_ETC: /hostfs/etc
+      HOST_MOUNT_PREFIX: /hostfs
+      PING_COUNT: ${PING_COUNT:-10}
+      TELEGRAF_HOSTNAME: ${TELEGRAF_HOSTNAME:-probe-01}
+      PROBE_SITE: ${PROBE_SITE:-lab}
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+      - /proc:/hostfs/proc:ro
+      - /sys:/hostfs/sys:ro
+      - /etc:/hostfs/etc:ro
+    networks: [obs]
+    depends_on:
+      victoriametrics: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  vmalert:
+    image: victoriametrics/vmalert:${VM_VERSION:-v1.115.0}
+    command:
+      - -rule=/etc/vmalert/rules/*.yml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+      - -evaluationInterval=15s
+      - -external.url=${GRAFANA_ROOT_URL:-http://localhost:3000}
+    volumes: [./vmalert:/etc/vmalert:ro]
+    networks: [obs]
+    depends_on:
+      victoriametrics: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:${ALERTMANAGER_VERSION:-v0.28.1}
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"]
+    networks: [obs]
+    restart: unless-stopped
+    logging: *logging
+
+  telegram-dispatcher:
+    build: ./alerts
+    image: netobs/telegram-dispatcher:local
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      DISPATCH_RATE_PER_MIN: ${DISPATCH_RATE_PER_MIN:-20}
+      DISPATCH_BURST: ${DISPATCH_BURST:-5}
+      DISPATCH_MAX_ATTEMPTS: ${DISPATCH_MAX_ATTEMPTS:-6}
+      DISPATCH_BACKOFF_BASE: ${DISPATCH_BACKOFF_BASE:-1}
+      DISPATCH_BACKOFF_CAP: ${DISPATCH_BACKOFF_CAP:-60}
+      DISPATCH_QUEUE_MAX: ${DISPATCH_QUEUE_MAX:-500}
+    networks: [obs]   # not published: only Alertmanager on the internal network can reach it
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9087/healthz',timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-11.6.0}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-false}
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/network-overview.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    networks: [obs]
+    depends_on:
+      victoriametrics: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  smokeping:
+    profiles: [smokeping]
+    image: lscr.io/linuxserver/smokeping:${SMOKEPING_VERSION:-2.9.0-r0-ls194}
+    environment: { PUID: "1000", PGID: "1000", TZ: "${TZ:-UTC}" }
+    volumes:
+      - ./smokeping/Targets:/config/Targets:ro
+      - smokeping-data:/data
+    ports: ["127.0.0.1:${SMOKEPING_PORT:-8080}:80"]
+    networks: [obs]
+    restart: unless-stopped
+    logging: *logging

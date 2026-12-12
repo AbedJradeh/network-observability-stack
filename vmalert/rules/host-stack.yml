@@ -1,0 +1,53 @@
+groups:
+  - name: host-runtime
+    rules:
+      - alert: HostCpuSaturated
+        expr: 100 - avg by (host) (cpu_usage_idle{cpu="cpu-total"}) > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU {{ printf \"%.0f\" $value }}% on {{ $labels.host }}"
+          description: "CPU above 90% for 10m."
+      - alert: HostMemoryPressure
+        expr: mem_used_percent > 92
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memory {{ printf \"%.0f\" $value }}% on {{ $labels.host }}"
+          description: "Memory above 92% for 10m."
+      - alert: HostDiskFilling
+        expr: disk_used_percent > 90
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.path }} {{ printf \"%.0f\" $value }}% on {{ $labels.host }}"
+          description: "Filesystem above 90% for 15m."
+      - alert: HostRebooted
+        expr: system_uptime < 600
+        labels: { severity: info }
+        annotations:
+          summary: "{{ $labels.host }} rebooted {{ humanizeDuration $value }} ago"
+          description: "Uptime below 10 minutes."
+
+  - name: stack-health
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up{job="stack"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.component }} unreachable by vmagent"
+          description: "Self-monitoring scrape of {{ $labels.instance }} failing for 2m."
+      - alert: TelegrafNoData
+        expr: absent_over_time(ping_percent_packet_loss[5m])
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "No ping data from telegraf for 5m"
+          description: "Telegraf is down, lacks NET_RAW, or cannot write to VictoriaMetrics."
+      - alert: AlertDispatchFailing
+        expr: increase(dispatcher_messages_failed_total[15m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Telegram dispatcher dropped {{ printf \"%.0f\" $value }} messages in 15m"
+          description: "Check dispatcher logs: token, chat id, or Telegram API reachability."

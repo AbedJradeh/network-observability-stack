@@ -1,0 +1,16 @@
+groups:
+  - name: sla-recording
+    interval: 1m
+    rules:
+      # ICMP availability ratios (0..1) per target. Feed the SLA panels and SLO alerts.
+      - record: target:icmp_availability:ratio_1h
+        expr: avg by (target, provider) (avg_over_time(probe_success{job="blackbox_icmp"}[1h]))
+      - record: target:icmp_availability:ratio_1d
+        expr: avg by (target, provider) (avg_over_time(probe_success{job="blackbox_icmp"}[1d]))
+      - record: target:icmp_availability:ratio_30d
+        expr: avg by (target, provider) (avg_over_time(probe_success{job="blackbox_icmp"}[30d]))
+      # True packet loss from telegraf multi-echo ping (percent).
+      - record: target:packet_loss:pct_avg5m
+        expr: avg by (url) (avg_over_time(ping_percent_packet_loss[5m]))
+      - record: target:rtt_ms:p95_avg5m
+        expr: avg by (url) (avg_over_time(ping_percentile95_response_ms[5m]))

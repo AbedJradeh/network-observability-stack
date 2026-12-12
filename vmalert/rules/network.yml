@@ -1,0 +1,71 @@
+groups:
+  - name: network-probes
+    rules:
+      - alert: ProbeTargetDown
+        expr: probe_success{job=~"blackbox_.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} probe failing for {{ $labels.target }}"
+          description: "Blackbox {{ $labels.job }} has failed against {{ $labels.target }} for 2m."
+
+      - alert: PacketLossCritical
+        expr: avg_over_time(ping_percent_packet_loss[2m]) > 20
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Packet loss {{ printf \"%.1f\" $value }}% to {{ $labels.url }}"
+          description: "Multi-echo ICMP loss above 20% for 2m."
+
+      - alert: PacketLossWarning
+        expr: avg_over_time(ping_percent_packet_loss[5m]) > 5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Packet loss {{ printf \"%.1f\" $value }}% to {{ $labels.url }}"
+          description: "Multi-echo ICMP loss above 5% for 5m."
+
+      - alert: LatencyHigh
+        expr: avg_over_time(ping_average_response_ms[5m]) > 150
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "RTT {{ printf \"%.0f\" $value }} ms to {{ $labels.url }}"
+          description: "5m mean RTT above 150 ms for 10m."
+
+      - alert: LatencyRegression
+        # p95 more than double its own 6h baseline, with a 30 ms floor so 3 ms -> 7 ms jitter on anycast doesn't page.
+        expr: |
+          avg_over_time(ping_percentile95_response_ms[10m])
+            > 2 * avg_over_time(ping_percentile95_response_ms[6h] offset 10m)
+          and avg_over_time(ping_percentile95_response_ms[10m]) > 30
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 RTT to {{ $labels.url }} doubled vs 6h baseline ({{ printf \"%.0f\" $value }} ms)"
+          description: "Likely path change or congestion upstream."
+
+      - alert: IcmpSloBurn
+        # SLO 99.5% availability. 1h window below SLO = fast burn.
+        expr: target:icmp_availability:ratio_1h < 0.995
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "ICMP availability {{ $value | humanizePercentage }} for {{ $labels.target }} (SLO 99.5%)"
+          description: "1h ICMP availability below SLO."
+
+      - alert: DnsLookupSlow
+        expr: avg_over_time(probe_dns_lookup_time_seconds{job="blackbox_dns"}[5m]) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "DNS lookups via {{ $labels.target }} taking {{ humanizeDuration $value }}"
+          description: "Resolver latency above 500 ms for 10m."
+
+      - alert: TlsCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox_http"} - time()) < 14 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "TLS cert for {{ $labels.target }} expires in {{ humanizeDuration $value }}"
+          description: "Renew before expiry."

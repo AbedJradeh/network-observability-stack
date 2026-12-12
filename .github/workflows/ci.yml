@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: lint + unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Dispatcher unit tests
+        run: python -m unittest discover -s alerts/tests -v
+
+      - name: Dashboards are generated, not hand-edited
+        run: |
+          python scripts/gen_dashboards.py
+          git diff --exit-code grafana/dashboards \
+            || { echo "::error::grafana/dashboards drifted from scripts/gen_dashboards.py; run make dashboards"; exit 1; }
+
+      - name: Alert rules check + unit tests (promtool)
+        run: make rules-test
+
+      - name: Alertmanager config check (amtool)
+        run: make am-check
+
+      - name: Compose file validates
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          docker compose --profile smokeping config -q
+
+      - name: Shell scripts
+        run: shellcheck -S warning scripts/*.sh
+
+      - name: No private addresses or secrets committed
+        run: make leak-check
+
+  e2e:
+    name: live stack e2e + screenshots
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Write CI .env (random admin password, anonymous viewer on for screenshots)
+        run: |
+          cp .env.example .env
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          sed -i "s/^GRAFANA_ADMIN_PASSWORD=.*/GRAFANA_ADMIN_PASSWORD=$pw/; s/^GRAFANA_ANONYMOUS=.*/GRAFANA_ANONYMOUS=true/" .env
+
+      - name: Start stack (zero-touch)
+        run: docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh
+
+      - name: Let panels fill, then capture dashboards
+        run: |
+          sleep 120
+          CHROME=$(command -v google-chrome || command -v chromium) ./scripts/capture-screenshots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-screenshots
+          path: docs/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Dump state on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 200
+
+      - name: Teardown
+        if: always()
+        run: docker compose down -v

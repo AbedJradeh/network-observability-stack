@@ -1,0 +1,147 @@
+# Alert-rule unit tests. Run: make rules-test
+#   (docker run --rm -v "$PWD/vmalert:/w" -w /w/tests --entrypoint promtool prom/prometheus:v3.4.0 test rules rules.test.yml)
+# Each case feeds synthetic series and asserts which alerts fire, with exact labels and rendered annotations,
+# so a threshold or template change that breaks paging fails CI instead of failing silently at 3 a.m.
+rule_files:
+  - ../rules/recording.yml
+  - ../rules/network.yml
+  - ../rules/host-stack.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Loss: 1.1.1.1 at 30% must page critical after 2m and warn after 5m; 8.8.8.8 at 3% must stay quiet.
+  - interval: 1m
+    input_series:
+      - series: 'ping_percent_packet_loss{url="1.1.1.1"}'
+        values: '30x15'
+      - series: 'ping_percent_packet_loss{url="8.8.8.8"}'
+        values: '3x15'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PacketLossCritical
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PacketLossCritical
+        exp_alerts:
+          - exp_labels: { severity: critical, url: "1.1.1.1" }
+            exp_annotations:
+              summary: "Packet loss 30.0% to 1.1.1.1"
+              description: "Multi-echo ICMP loss above 20% for 2m."
+      - eval_time: 8m
+        alertname: PacketLossWarning
+        exp_alerts:
+          - exp_labels: { severity: warning, url: "1.1.1.1" }
+            exp_annotations:
+              summary: "Packet loss 30.0% to 1.1.1.1"
+              description: "Multi-echo ICMP loss above 5% for 5m."
+    promql_expr_test:
+      - expr: target:packet_loss:pct_avg5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'target:packet_loss:pct_avg5m{url="1.1.1.1"}'
+            value: 30
+          - labels: 'target:packet_loss:pct_avg5m{url="8.8.8.8"}'
+            value: 3
+
+  # Probe down: fails from t=2m, must not page at 3m (inside `for`), must page at 5m.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox_icmp",target="1.1.1.1",provider="cloudflare"}'
+        values: '1 1 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ProbeTargetDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ProbeTargetDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: blackbox_icmp, target: "1.1.1.1", provider: cloudflare }
+            exp_annotations:
+              summary: "blackbox_icmp probe failing for 1.1.1.1"
+              description: "Blackbox blackbox_icmp has failed against 1.1.1.1 for 2m."
+
+  # SLO burn: a target down the whole hour drives the 1h availability recording rule to 0.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox_icmp",target="8.8.8.8",provider="google"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IcmpSloBurn
+        exp_alerts:
+          - exp_labels: { severity: warning, target: "8.8.8.8", provider: google }
+            exp_annotations:
+              summary: "ICMP availability 0% for 8.8.8.8 (SLO 99.5%)"
+              description: "1h ICMP availability below SLO."
+
+  # Latency regression: 10 ms -> 80 ms on 1.1.1.1 must fire; 3 ms -> 7 ms on 9.9.9.9 doubles
+  # but stays under the 30 ms floor, so it must NOT fire (anycast jitter guard).
+  - interval: 1m
+    input_series:
+      - series: 'ping_percentile95_response_ms{url="1.1.1.1"}'
+        values: '10x420 80x30'
+      - series: 'ping_percentile95_response_ms{url="9.9.9.9"}'
+        values: '3x420 7x30'
+    alert_rule_test:
+      - eval_time: 400m
+        alertname: LatencyRegression
+        exp_alerts: []
+      - eval_time: 445m
+        alertname: LatencyRegression
+        exp_alerts:
+          - exp_labels: { severity: warning, url: "1.1.1.1" }
+            exp_annotations:
+              summary: "p95 RTT to 1.1.1.1 doubled vs 6h baseline (80 ms)"
+              description: "Likely path change or congestion upstream."
+
+  # Telegraf silent: ping data stops after t=2m; still present at 5m, absent long enough to page by 12m.
+  - interval: 1m
+    input_series:
+      - series: 'ping_percent_packet_loss{url="1.1.1.1"}'
+        values: '0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TelegrafNoData
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TelegrafNoData
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No ping data from telegraf for 5m"
+              description: "Telegraf is down, lacks NET_RAW, or cannot write to VictoriaMetrics."
+
+  # Dispatcher failure counter increments at t=3m: no alert before, immediate alert after (no `for`).
+  - interval: 1m
+    input_series:
+      - series: 'dispatcher_messages_failed_total{instance="telegram-dispatcher:9087"}'
+        values: '0 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AlertDispatchFailing
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: AlertDispatchFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: "telegram-dispatcher:9087" }
+            exp_annotations:
+              summary: "Telegram dispatcher dropped 1 messages in 15m"
+              description: "Check dispatcher logs: token, chat id, or Telegram API reachability."
+
+  # Self-scrape: a component down 3m pages; the label it pages with must name the component.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="stack",component="grafana",instance="grafana:3000"}'
+        values: '1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ScrapeTargetDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ScrapeTargetDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: stack, component: grafana, instance: "grafana:3000" }
+            exp_annotations:
+              summary: "grafana unreachable by vmagent"
+              description: "Self-monitoring scrape of grafana:3000 failing for 2m."
